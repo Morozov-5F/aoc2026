@@ -5,7 +5,11 @@ data HistBin = HistBin { bin :: Int, count :: Int }
 -- Finds three most frequent elements in the list by building
 -- a histogram and sorting by count.
 threeMostFrequent :: [Int] -> [Int]
-threeMostFrequent xs = map bin (take 3 (sortBy compareHistBin (buildHistogram xs)))
+threeMostFrequent xs = map bin (take 3 (sortBy compareHistBinAsc (buildHistogram xs)))
+
+-- For the second task we need to find three least frequent elements
+threeLeastFrequent :: [Int] -> [Int]
+threeLeastFrequent xs = map bin (take 3 (sortBy compareHistBinDesc (buildHistogram xs)))
 
 buildHistogram :: [Int] -> [HistBin]
 buildHistogram xs = helper xs []
@@ -27,8 +31,11 @@ countOccurrences n (x:xs)
   | x == n    = 1 + countOccurrences n xs
   | otherwise = countOccurrences n xs
 
-compareHistBin :: HistBin -> HistBin -> Ordering
-compareHistBin a b = compare (count b) (count a)
+compareHistBinAsc :: HistBin -> HistBin -> Ordering
+compareHistBinAsc a b = compare (count b) (count a)
+
+compareHistBinDesc :: HistBin -> HistBin -> Ordering
+compareHistBinDesc a b = compare (count a) (count b)
 
 main :: IO ()
 main = do
@@ -36,3 +43,4 @@ main = do
   let input = map read (lines contents) :: [Int]
   -- The answer is a product of the 3 most frequent elemets
   print (product (threeMostFrequent input))
+  print (product (threeLeastFrequent input))
