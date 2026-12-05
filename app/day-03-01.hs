@@ -1,4 +1,5 @@
 import Data.List (tails)
+import qualified Data.Set as Set
 
 type Point = (Int, Int)
 
@@ -10,37 +11,53 @@ mapToCoordinates rows =
         , i == '#'
         ]
 
-countSquares :: (Point -> [Point] -> Bool) -> [Point] -> Int
-countSquares p mp =
+countSquares :: (Point -> Point -> Bool) -> [Point] -> Int
+countSquares predicate mp =
         length
                 [ ()
-                | ((a, b) : rest) <- tails mp
-                , let ys = [(c - a, d - b) | (c, d) <- rest]
-                , (x : xs) <- tails ys
-                , p x xs
+                | (o : rest) <- tails mp
+                , p <- rest
+                , predicate o p
                 ]
 
-containsSquare :: Point -> [Point] -> Bool
-containsSquare a xs = (ar `elem` xs) && ((ar `add` a) `elem` xs)
-    where
-        ar = rotate90 a
+isAfter :: Point -> Point -> Bool
+isAfter (x, y) (ox, oy) = (y, x) > (oy, ox)
 
-containsAASquare :: Point -> [Point] -> Bool
-containsAASquare a xs
-        | snd a == 0 = containsSquare a xs
-        | otherwise = False
+containsSquare :: (Point -> Bool) -> Point -> Point -> Bool
+containsSquare contains origin dest =
+        corner `isAfter` origin
+                && opposite `isAfter` origin
+                && contains corner
+                && contains opposite
+    where
+        a = dest `sub` origin
+        ar = rotate90 a
+        corner = origin `add` ar
+        opposite = origin `add` (ar `add` a)
+
+containsSquareAA :: (Point -> Point -> Bool) -> Point -> Point -> Bool
+containsSquareAA predicate origin@(_, oy) dest@(_, ay)
+        | oy /= ay = False
+        | otherwise = predicate origin dest
 
 add :: Point -> Point -> Point
 add (a, b) (c, d) = (a + c, b + d)
 
+sub :: Point -> Point -> Point
+sub (a, b) (c, d) = (a - c, b - d)
+
 rotate90 :: Point -> Point
-rotate90 (x, y)
-        | x >= 0 = (-y, x)
-        | otherwise = (y, -x)
+rotate90 (x, y) = (-y, x)
 
 main :: IO ()
 main = do
         input <- getContents
         let coords = (mapToCoordinates (lines input))
-        print (countSquares containsAASquare coords)
-        print (countSquares containsSquare coords)
+        let coordsSet = Set.fromList coords
+        let containsSquareOnList = containsSquare (`elem` coords)
+        let containsSquareOnSet = containsSquare (`Set.member` coordsSet)
+
+        print (countSquares (containsSquareAA containsSquareOnList) coords)
+        print (countSquares containsSquareOnList coords)
+        print (countSquares (containsSquareAA containsSquareOnSet) coords)
+        print (countSquares containsSquareOnSet coords)
