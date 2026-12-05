@@ -1,44 +1,46 @@
 import Data.List (tails)
-import Data.Maybe (listToMaybe)
 
-findAllSquares :: [[Char]] -> Int
-findAllSquares xs = sum [squaresOnPos ys | ys <- tails xs]
+type Point = (Int, Int)
 
-squaresOnPos :: [[Char]] -> Int
-squaresOnPos (y : ys) =
-        sum
-                [ count (map (checkSquare (y : ys) col) (findDistancesToAllTrees (x : xs)))
-                | (col, (x : xs)) <- zip [0 ..] (tails y)
-                , x == '#'
+mapToCoordinates :: [[Char]] -> [Point]
+mapToCoordinates rows =
+        [ (x, y)
+        | (y, row) <- zip [0 ..] rows
+        , (x, i) <- zip [0 ..] row
+        , i == '#'
+        ]
+
+countSquares :: (Point -> [Point] -> Bool) -> [Point] -> Int
+countSquares p mp =
+        length
+                [ ()
+                | ((a, b) : rest) <- tails mp
+                , let ys = [(c - a, d - b) | (c, d) <- rest]
+                , (x : xs) <- tails ys
+                , p x xs
                 ]
-squaresOnPos _ = 0
 
-count :: [Bool] -> Int
-count xs = length (filter id xs)
-
-findDistancesToAllTrees :: [Char] -> [Int]
-findDistancesToAllTrees (_ : xs) = [dist | (dist, c) <- zip [1 ..] xs, c == '#']
-findDistancesToAllTrees _ = []
-
-checkSquare :: [[Char]] -> Int -> Int -> Bool
-checkSquare ys x l = bottomLeft == Just '#' && bottomRight == Just '#'
+containsSquare :: Point -> [Point] -> Bool
+containsSquare a xs = (ar `elem` xs) && ((ar `add` a) `elem` xs)
     where
-        bottomLeft = findCounterpart x l ys
-        bottomRight = findCounterpart (x + l) l ys
+        ar = rotate90 a
 
--- Basically - is something at the symbol at X, Y + Stride equal to char?
-findCounterpart :: Int -> Int -> [[Char]] -> Maybe Char
-findCounterpart x stride ys =
-        case safeIndex ys stride of
-                Just row -> safeIndex row x
-                Nothing -> Nothing
+containsAASquare :: Point -> [Point] -> Bool
+containsAASquare a xs
+        | snd a == 0 = containsSquare a xs
+        | otherwise = False
 
-safeIndex :: [a] -> Int -> Maybe a
-safeIndex xs i
-        | i >= 0 = listToMaybe (drop i xs)
-        | otherwise = Nothing
+add :: Point -> Point -> Point
+add (a, b) (c, d) = (a + c, b + d)
+
+rotate90 :: Point -> Point
+rotate90 (x, y)
+        | x >= 0 = (-y, x)
+        | otherwise = (y, -x)
 
 main :: IO ()
 main = do
         input <- getContents
-        print (findAllSquares (lines input))
+        let coords = (mapToCoordinates (lines input))
+        print (countSquares containsAASquare coords)
+        print (countSquares containsSquare coords)
