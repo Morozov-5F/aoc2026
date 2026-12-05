@@ -1,50 +1,44 @@
+import Data.List (tails)
+import Data.Maybe (listToMaybe)
+
 findAllSquares :: [[Char]] -> Int
-findAllSquares [] = 0
-findAllSquares xs = squaresOnRow 0 xs -- iterate all lines
- where
-   squaresOnRow :: Int -> [[Char]] -> Int
-   squaresOnRow _ [] = 0
-   squaresOnRow r (y:ys) = (squaresOnRow (r + 1) ys) + squaresOnPos 0 (y:ys) y
+findAllSquares xs = sum [squaresOnPos ys | ys <- tails xs]
 
-squaresOnPos :: Int -> [[Char]] -> [Char] -> Int
-squaresOnPos _ [] _ = 0
-squaresOnPos _ _ [] = 0
-squaresOnPos x ys (z:zs)
-  | z == '#'  = squaresOnPos (x + 1) ys zs + count (map (checkSquare ys x) (findDistancesToAllTrees (z:zs) x))
-  | otherwise = squaresOnPos (x + 1) ys zs
+squaresOnPos :: [[Char]] -> Int
+squaresOnPos (y : ys) =
+        sum
+                [ count (map (checkSquare (y : ys) col) (findDistancesToAllTrees (x : xs)))
+                | (col, (x : xs)) <- zip [0 ..] (tails y)
+                , x == '#'
+                ]
+squaresOnPos _ = 0
 
-count [] = 0
-count (y:ys)
-  | y == True  = 1 + count ys
-  | otherwise  = count ys
+count :: [Bool] -> Int
+count xs = length (filter id xs)
 
-findDistancesToAllTrees :: [Char] -> Int -> [Int]
-findDistancesToAllTrees [] _ = []
-findDistancesToAllTrees (y:ys) x = helper x (x + 1) ys
-  where
-    helper _ _ [] = []
-    helper x p (z:zs)
-      | z == '#'  = [p - x] ++ helper x (p + 1) zs
-      | otherwise = helper x (p + 1) zs
+findDistancesToAllTrees :: [Char] -> [Int]
+findDistancesToAllTrees (_ : xs) = [dist | (dist, c) <- zip [1 ..] xs, c == '#']
+findDistancesToAllTrees _ = []
 
 checkSquare :: [[Char]] -> Int -> Int -> Bool
-checkSquare [] _ _ = False
-checkSquare ys x l = ('#' == findCounterpart x l ys) && ('#' == findCounterpart (x + l) l ys)
+checkSquare ys x l = bottomLeft == Just '#' && bottomRight == Just '#'
+    where
+        bottomLeft = findCounterpart x l ys
+        bottomRight = findCounterpart (x + l) l ys
 
 -- Basically - is something at the symbol at X, Y + Stride equal to char?
-findCounterpart :: Int -> Int -> [[Char]] -> Char
-findCounterpart _ _ [] = 'x'
-findCounterpart x stride (y:ys)
-  | stride == 0  = findAt x 0 y
-  | otherwise    = findCounterpart x (stride - 1) ys
-  where
-    findAt :: Int -> Int -> [Char] -> Char
-    findAt _ _ [] = 'x'
-    findAt x p (z:zs)
-      | x == p    = z
-      | otherwise = findAt x (p + 1) zs
+findCounterpart :: Int -> Int -> [[Char]] -> Maybe Char
+findCounterpart x stride ys =
+        case safeIndex ys stride of
+                Just row -> safeIndex row x
+                Nothing -> Nothing
+
+safeIndex :: [a] -> Int -> Maybe a
+safeIndex xs i
+        | i >= 0 = listToMaybe (drop i xs)
+        | otherwise = Nothing
 
 main :: IO ()
 main = do
-  input <- getContents
-  print (findAllSquares (lines input))
+        input <- getContents
+        print (findAllSquares (lines input))
