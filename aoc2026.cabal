@@ -67,3 +67,10 @@ executable day-02-01
     build-depends:    base ^>=4.20.2.0
     hs-source-dirs:   app
     default-language: Haskell2010
+
+executable day-03-01
+    import:           warnings
+    main-is:          day-03-01.hs
+    build-depends:    base ^>=4.20.2.0
+    hs-source-dirs:   app
+    default-language: Haskell2010
