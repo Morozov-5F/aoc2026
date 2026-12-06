@@ -75,3 +75,11 @@ executable day-03-01
                       containers
     hs-source-dirs:   app
     default-language: Haskell2010
+
+executable day-04-01
+    import:           warnings
+    main-is:          day-04-01.hs
+    build-depends:    base ^>=4.20.2.0,
+                      containers
+    hs-source-dirs:   app
+    default-language: Haskell2010
