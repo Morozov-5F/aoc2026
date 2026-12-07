@@ -1,26 +1,37 @@
-import Numeric
 import qualified Data.Set as Set
 
-cmdAppend :: Int -> Int -> [Char] -> [Char]
-cmdAppend num _ "0" = show num
-cmdAppend num _ ds = ds ++ (show num)
+cmdAppend :: Int -> Int -> Int -> Int
+cmdAppend num _ 0 =  num
+cmdAppend num _ d = d * 10 + num
 
-multiplyBy :: Int -> Int -> [Char] -> [Char]
-multiplyBy num _ ds = show ((read ds) * num)
+multiplyBy :: Int -> Int -> Int -> Int
+multiplyBy num _ d = d * num
 
-divideBy :: Int -> Int -> [Char] -> [Char]
-divideBy num _ ds = show ((read ds) `div` num)
+divideBy :: Int -> Int -> Int -> Int
+divideBy num _ d = d `div` num
 
-replaceWith :: Int -> Int -> [Char] -> [Char]
-replaceWith what with ds = [ if d == whatC then withC else d | d <- ds, let whatC = head (show what), let withC = head (show with)]
+replaceWith :: Int -> Int -> Int -> Int
+replaceWith what with 0
+  | what == 0 = with
+  | otherwise = 0
+replaceWith what with ds =  ds + (with - what) * mask ds
+  where
+    mask 0 = 0
+    mask x = let digit = x `mod` 10 in
+               if digit == what
+               then 1 + 10 * mask (x `div` 10)
+               else 10 * mask (x `div` 10)
 
-toOct :: Int -> Int -> [Char] -> [Char]
-toOct _ _ ds = showOct (read ds :: Int) ""
+toOct :: Int -> Int -> Int -> Int
+toOct _ _ ds = helper ds
+  where
+    helper 0 = 0
+    helper x = x `mod` 8 + helper (x `div` 8) * 10
 
-bksp :: Int -> Int -> [Char] -> [Char]
-bksp _ _ ds = let res = init ds in if null res then "0" else res
+bksp :: Int -> Int -> Int -> Int
+bksp _ _ ds = ds `div` 10
 
-parseCommand :: [Char] -> ([Char] -> [Char])
+parseCommand :: [Char] -> (Int -> Int)
 parseCommand ['[', a, ']'] = cmdAppend (read [a]) 0
 parseCommand ['[','*', a, ']'] = multiplyBy (read [a]) 0
 parseCommand ['[','/', a, ']'] = divideBy (read [a]) 0
@@ -29,8 +40,8 @@ parseCommand "[oct]" = toOct 0 0
 parseCommand "[bksp]" = bksp 0 0
 parseCommand _ = error "Incorrect command"
 
-allCommands :: [[Char] -> [Char]] -> [Char] -> Int -> [Int]
-allCommands _ ds 0 = [read ds :: Int]
+allCommands :: [Int -> Int] -> Int -> Int -> [Int]
+allCommands _ ds 0 = [ds]
 allCommands funcs ds n = helper funcs
   where
     helper [] = []
@@ -41,4 +52,4 @@ main = do
   input <- getLine
   let commands = map parseCommand (words input)
 
-  print (sum (Set.fromList (allCommands commands "0" 3)))
+  print (sum (Set.fromList (allCommands commands 0 3)))
