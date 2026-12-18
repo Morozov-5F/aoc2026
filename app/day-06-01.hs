@@ -8,22 +8,29 @@ import Debug.Trace
 import qualified Data.IntMap.Strict as IM
 import qualified Data.IntSet as IS
 
+type Graph = (IM.IntMap IS.IntSet)
+
 parseLine :: String -> (Int, [Int])
 parseLine s = case splitOn "-" s of
         [left, right] -> (read left, map read (splitOn "," right))
         _ -> (0, [0])
 
-addRoutes :: (Int, [Int]) -> (IM.IntMap IS.IntSet)
-addRoutes (from, to) = IM.unionsWith (IS.union) (addOneWay from (IS.fromList to) IM.empty : [addOneWay t (IS.fromList [from]) IM.empty | t <- to])
+addRoutes :: [(Int, [Int])] -> Graph
+addRoutes routes = foldl' addRoute IM.empty routes
     where
-        addOneWay x y mm = case x `IM.lookup` mm of
-                Just _ -> IM.adjust (IS.union y) x mm
-                Nothing -> IM.insert x y mm
+        addRoute :: Graph -> (Int, [Int]) -> Graph
+        addRoute mm (from, to) =
+                let
+                        -- Routes from source point to neighbours
+                        mainRoutes = IM.insertWith IS.union from (IS.fromList to) mm
+                 in
+                        -- Routes from neighbours to the source point, appended to the mainRoutes
+                        foldl' (\m t -> IM.insertWith IS.union t (IS.singleton from) m) mainRoutes to
 
-neighbours :: Int -> (IM.IntMap IS.IntSet) -> IS.IntSet
-neighbours e mp = fromMaybe IS.empty (e `IM.lookup` mp)
+neighbours :: Int -> Graph -> IS.IntSet
+neighbours e mp = IM.findWithDefault IS.empty e mp
 
-degree :: Int -> (IM.IntMap IS.IntSet) -> Int
+degree :: Int -> Graph -> Int
 degree e mp = IS.size (e `neighbours` mp)
 
 -- oh brother, where do I start. This one is a bit of mouthful.
@@ -40,13 +47,13 @@ degree e mp = IS.size (e `neighbours` mp)
 -- and the 'down' one - the one that doesn't have nodes neighbouring
 -- to previous row. Then we build row - going 'right', picking nodes
 -- that have neighbour from the previous row.
-buildGrid :: Int -> (IM.IntMap IS.IntSet) -> [[Int]]
+buildGrid :: Int -> Graph -> [[Int]]
 buildGrid e mp = firstRow : buildSecondaryRows down firstRow
     where
         right = (IS.elems (neighbours e mp)) !! 0
         down = (IS.elems (neighbours e mp)) !! 1
 
-        firstRow = e : buildFirstRow right (IS.fromList [e])
+        firstRow = e : buildFirstRow right (IS.singleton e)
 
         buildFirstRow :: Int -> (IS.IntSet) -> [Int]
         buildFirstRow x vis
@@ -55,7 +62,7 @@ buildGrid e mp = firstRow : buildSecondaryRows down firstRow
 
         buildSecondaryRows :: Int -> [Int] -> [[Int]]
         buildSecondaryRows start prevRow
-                | length downCandidates == 0 = [currentRow]
+                | null downCandidates = [currentRow]
                 | otherwise = currentRow : buildSecondaryRows (downCandidates !! 0) currentRow
             where
                 visited = IS.fromList prevRow
@@ -103,7 +110,7 @@ fromCellToWorld grid v p = (v `multiply` (inverse $ findCoordinates grid [1, 2, 
 main :: IO ()
 main = do
         input <- getContents
-        let routes = IM.unionsWith IS.union [addRoutes l | l <- map parseLine (lines input)]
+        let routes = addRoutes $ map parseLine (lines input)
         let corners = [fst x | x <- IM.toList routes, IS.size (snd x) == 2]
         let grid = buildGrid (head corners) routes
 
