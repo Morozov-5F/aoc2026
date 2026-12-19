@@ -1,3 +1,4 @@
+import Data.List (zipWith4)
 import Data.List.Split (splitOn)
 
 import qualified Data.IntMap.Strict as IM
@@ -28,26 +29,19 @@ neighbours e mp = IM.findWithDefault IS.empty e mp
 degree :: Int -> Graph -> Int
 degree e mp = IS.size (e `neighbours` mp)
 
--- oh brother, where do I start. This one is a bit of mouthful.
--- Basically we need to convert a topology (graph) to geometry (cell). To do so
--- we need to basically traverse the graph using specific rules.
---
--- So first we build a first row from the corner node. It has only two
--- neighbours. We pick one as a 'right' direction and one as 'down'.
--- Building first row means traversing 'right', every time picking
--- nodes with 3 neighbours (those are edge ones) until we hit another corner.
---
--- Then, for the 'down' node, again determine 'right' and 'down'. This
--- time the 'right' one is the one which is adjacent to a previous row
--- and the 'down' one - the one that doesn't have nodes neighbouring
--- to previous row. Then we build row - going 'right', picking nodes
--- that have neighbour from the previous row.
+-- We form the grid in 2 steps:
+-- 1. First we pick the arbitrary corner and then form the first row, going to the
+--    nodes that have 2 or 3 neighbours (degree). If we've reached the node with 2 neighbours
+--    we stop because we've found a second corner.
+-- 2. Using the first row we can uniquely identify the second one - all we need to do is to find
+--    a single neighbour that isn't in the previous row and not in the current one. That's exactly
+--    what buildSecondaryRows does.
 buildGrid :: Int -> Graph -> [[Int]]
-buildGrid e mp = firstRow : buildSecondaryRows down firstRow
+buildGrid e mp = firstRow : buildSecondaryRows (repeat Nothing) firstRow
     where
-        (right, down) = case IS.elems (e `neighbours` mp) of
-                [a, b] -> (a, b)
-                _ -> error "Malformed grid"
+        right = case IS.elems (e `neighbours` mp) of
+                [a, _] -> (a) -- we expect exactly 2 neighbours at a corner
+                _ -> error "Malformed grid (not a corner?)"
 
         firstRow = e : buildFirstRow e right
 
@@ -61,27 +55,27 @@ buildGrid e mp = firstRow : buildSecondaryRows down firstRow
                         [a] -> a
                         _ -> error "Malformed grid"
 
-        buildSecondaryRows :: Int -> [Int] -> [[Int]]
-        buildSecondaryRows start (p : p' : ps)
-                | IS.null downCandidates = [currentRow]
-                | otherwise = currentRow : buildSecondaryRows ((IS.elems downCandidates) !! 0) currentRow
+        buildSecondaryRows :: [Maybe Int] -> [Int] -> [[Int]]
+        buildSecondaryRows prev current = case sequence new of
+                Just x -> x : buildSecondaryRows (map Just current) x
+                Nothing -> []
             where
-                currentRow = start : buildRow ((IS.elems rightCandidates) !! 0) (p':ps)
+                -- Trick here - we form two additional arrays:
+                -- left:    Nothing | c1 | c2 | c3  |  ...  | c(N-1)  | cN
+                -- current:      c1 | c2 | c3 | ... | c(N-1)| cN
+                -- right:        c2 | c3 |    ...   | cN    | Nothing
+                -- That way we can zip those lists and check left and right neighbours
+                -- directly while filtering. For node C2 we'll get a tuple (C1, C2, C3).
+                -- For edge nodes we will get (Nothing, C1, C2) or (CN-1, CN, Nothing).
+                leftNeighbours = Nothing : map Just current
+                rightNeighbours = map Just (drop 1 current) ++ [Nothing]
+                new = zipWith4 findDownNode prev leftNeighbours current rightNeighbours
 
-                validNeighbours = p `IS.delete` (start `neighbours` mp)
-                (rightCandidates, downCandidates) = IS.partition (\x -> p' `IS.member` (x `neighbours` mp)) validNeighbours
-
-                buildRow :: Int -> [Int] -> [Int]
-                buildRow y (current : next : rest) = y : buildRow nx (next : rest)
-                    where
-                        candidates = IS.filter (\x -> x /= current && (next `IS.member` (x `neighbours` mp))) (y `neighbours` mp)
-                        nx = case IS.elems candidates of
-                                [a] -> a
-                                _ -> error "Malformed grid"
-                buildRow y [_] = [y]
-                buildRow _ [] = error "Grid invalid"
-        buildSecondaryRows _ [_] = error "Malformed grid"
-        buildSecondaryRows _ [] = error "Malformed grid"
+                findDownNode :: Maybe Int -> Maybe Int -> Int -> Maybe Int -> Maybe Int
+                findDownNode p l c r = case IS.elems $ IS.filter (\x -> Just x /= p && Just x /= l && Just x /= r) (c `neighbours` mp) of
+                        [a] -> Just a
+                        [] -> Nothing -- Reached the bottonm
+                        _ -> error "Malformed grid"
 
 findCoordinates :: [[Int]] -> [Int] -> [[Rational]]
 findCoordinates grid m = [map fromIntegral [i, j, 1] | x <- m, (i, l) <- zip [0 :: Int ..] grid, (j, y) <- zip [0 :: Int ..] l, x == y]
@@ -115,8 +109,8 @@ main = do
         input <- getContents
         let routes = addRoutes $ map parseLine (lines input)
         let corner = case IM.keys (IM.filter (\x -> IS.size x == 2) routes) of
-                        (a:_) -> a
-                        [] -> error "Malformed grid"
+                (a : _) -> a
+                [] -> error "Malformed grid"
         let grid = buildGrid corner routes
 
         -- First we find the middle point of the grid (first part of a puzzle)
