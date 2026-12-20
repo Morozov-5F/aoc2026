@@ -1,15 +1,22 @@
 import Data.List (zipWith4)
 import Data.List.Split (splitOn)
 
+import Data.Maybe (isNothing)
+
 import qualified Data.IntMap.Strict as IM
 import qualified Data.IntSet as IS
 
+import Text.Read (readEither)
+
 type Graph = (IM.IntMap IS.IntSet)
 
-parseLine :: String -> (Int, [Int])
+parseLine :: String -> Either String (Int, [Int])
 parseLine s = case splitOn "-" s of
-        [left, right] -> (read left, map read (splitOn "," right))
-        _ -> (0, [0])
+        [left, right] -> do
+                src <- readEither left
+                dsts <- mapM readEither (splitOn "," right)
+                pure (src, dsts)
+        _ -> Left "Parse error - no '-' in line"
 
 addRoutes :: [(Int, [Int])] -> Graph
 addRoutes routes = foldl' addRoute IM.empty routes
@@ -36,29 +43,68 @@ degree e mp = IS.size (e `neighbours` mp)
 -- 2. Using the first row we can uniquely identify the second one - all we need to do is to find
 --    a single neighbour that isn't in the previous row and not in the current one. That's exactly
 --    what buildSecondaryRows does.
-buildGrid :: Int -> Graph -> [[Int]]
-buildGrid e mp = firstRow : buildSecondaryRows (repeat Nothing) firstRow
+buildGrid :: Graph -> Either String [[Int]]
+buildGrid mp = do
+        corner <- findCorner
+        firstRow <- buildFirstRow corner
+        remaining <- buildSecondaryRows (repeat Nothing) firstRow
+        pure (firstRow : remaining)
     where
-        right = case IS.elems (e `neighbours` mp) of
-                [a, _] -> (a) -- we expect exactly 2 neighbours at a corner
-                _ -> error "Malformed grid (not a corner?)"
+        findCorner :: Either String Int
+        findCorner = case IM.keys (IM.filter (\x -> IS.size x == 2) mp) of
+                (a : _) -> Right a
+                [] -> Left "Malformed grid - no corners found"
 
-        firstRow = e : buildFirstRow e right
+        buildFirstRow :: Int -> Either String [Int]
+        buildFirstRow corner = do
+                right <- pickInitialNeighbour corner
+                rest <- traverseFirstRow corner right
+                pure (corner : rest)
 
-        buildFirstRow :: Int -> Int -> [Int]
-        buildFirstRow prev x
-                | degree x mp == 2 = [x]
-                | otherwise = x : buildFirstRow x next
+        pickInitialNeighbour :: Int -> Either String Int
+        pickInitialNeighbour corner = case IS.elems (corner `neighbours` mp) of
+                [a, _] -> Right a -- we expect exactly 2 neighbours at a corner
+                _ -> Left "Malformed grid (not a corner?)"
+
+        findNextNodeInFirstRow :: Int -> Int -> Either String Int
+        findNextNodeInFirstRow prev current = case IS.elems candidates of
+                [a] -> Right a
+                [] -> Left "Malformed grid: Isolated node"
+                _ -> Left "Malformed grid: too many neighbours"
             where
-                candidates = IS.filter (\y -> y /= prev && degree y mp <= 3) (x `neighbours` mp)
-                next = case IS.elems candidates of
-                        [a] -> a
-                        _ -> error "Malformed grid"
+                candidates = IS.filter (\y -> y /= prev && degree y mp <= 3) (current `neighbours` mp)
 
-        buildSecondaryRows :: [Maybe Int] -> [Int] -> [[Int]]
-        buildSecondaryRows prev current = case sequence new of
-                Just x -> x : buildSecondaryRows (map Just current) x
-                Nothing -> []
+        traverseFirstRow :: Int -> Int -> Either String [Int]
+        traverseFirstRow prev current
+                | degree current mp == 2 = Right [current]
+                | otherwise = do
+                        next <- findNextNodeInFirstRow prev current
+                        rest <- traverseFirstRow current next
+                        pure (current : rest)
+
+        buildSecondaryRows :: [Maybe Int] -> [Int] -> Either String [[Int]]
+        buildSecondaryRows prev current = do
+                nodes <- makeNextRow prev current
+                case nodes of
+                        Nothing -> pure []
+                        Just x -> do
+                                remaining <- buildSecondaryRows (map Just current) x
+                                pure (x : remaining)
+
+        makeNextRow :: [Maybe Int] -> [Int] -> Either String (Maybe [Int])
+        makeNextRow prev current = do
+                -- Nodes here is [Either String Maybe Int] so we need to do the
+                -- sequence twice to get to the Maybe [Int].
+                -- 1. First sequence makes it Either String [Maybe Int]
+                -- 2. Then <- "strips" the Either String, leaving [Maybe Int]
+                -- 3. Second sequence nets the Maybe [Int]
+                nodes <- sequence new
+                case sequence nodes of
+                        Just [] -> Left "Empty row"
+                        Just row -> Right (Just row)
+                        Nothing
+                                | all isNothing nodes -> Right Nothing -- Reached the bottom
+                                | otherwise -> Left "Incomplete row"
             where
                 -- Trick here - we form two additional arrays:
                 -- left:    Nothing | c1 | c2 | c3  |  ...  | c(N-1)  | cN
@@ -67,15 +113,16 @@ buildGrid e mp = firstRow : buildSecondaryRows (repeat Nothing) firstRow
                 -- That way we can zip those lists and check left and right neighbours
                 -- directly while filtering. For node C2 we'll get a tuple (C1, C2, C3).
                 -- For edge nodes we will get (Nothing, C1, C2) or (CN-1, CN, Nothing).
-                leftNeighbours = Nothing : map Just current
-                rightNeighbours = map Just (drop 1 current) ++ [Nothing]
-                new = zipWith4 findDownNode prev leftNeighbours current rightNeighbours
+                lefts = Nothing : map Just current
+                rights = map Just (drop 1 current) ++ [Nothing]
+                new :: [Either String (Maybe Int)]
+                new = zipWith4 findDownNode prev lefts current rights
 
-                findDownNode :: Maybe Int -> Maybe Int -> Int -> Maybe Int -> Maybe Int
-                findDownNode p l c r = case IS.elems $ IS.filter (\x -> Just x /= p && Just x /= l && Just x /= r) (c `neighbours` mp) of
-                        [a] -> Just a
-                        [] -> Nothing -- Reached the bottonm
-                        _ -> error "Malformed grid"
+                findDownNode :: Maybe Int -> Maybe Int -> Int -> Maybe Int -> Either String (Maybe Int)
+                findDownNode p l c r = case IS.elems $ IS.filter (\x -> Just x `notElem` [l, r, p]) (c `neighbours` mp) of
+                        [a] -> Right (Just a)
+                        [] -> Right Nothing -- Reached the bottonm
+                        _ -> Left "Multiple downward neighbours"
 
 findCoordinates :: [[Int]] -> [Int] -> [[Rational]]
 findCoordinates grid m = [map fromIntegral [i, j, 1] | x <- m, (i, l) <- zip [0 :: Int ..] grid, (j, y) <- zip [0 :: Int ..] l, x == y]
@@ -107,11 +154,14 @@ fromCellToWorld grid v p = (v `multiply` (inverse $ findCoordinates grid [1, 2, 
 main :: IO ()
 main = do
         input <- getContents
-        let routes = addRoutes $ map parseLine (lines input)
-        let corner = case IM.keys (IM.filter (\x -> IS.size x == 2) routes) of
-                (a : _) -> a
-                [] -> error "Malformed grid"
-        let grid = buildGrid corner routes
+
+        let parsedInput = case mapM parseLine (lines input) of
+                Right x -> x
+                Left msg -> error ("Error " ++ msg)
+
+        let grid = case buildGrid $ addRoutes parsedInput of
+                Right x -> x
+                Left msg -> error ("Error " ++ msg)
 
         -- First we find the middle point of the grid (first part of a puzzle)
         let halfLength = length grid `div` 2
